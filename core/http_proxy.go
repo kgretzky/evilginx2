@@ -167,15 +167,17 @@ func NewHttpProxy(hostname string, port int, cfg *Config, crt_db *CertDb, db *da
 			hiblue := color.New(color.FgHiBlue)
 
 			// handle ip blacklist
-			from_ip := strings.SplitN(req.RemoteAddr, ":", 2)[0]
+			from_ip := ClientIP(req.RemoteAddr)
 
 			// handle proxy headers
 			proxyHeaders := []string{"X-Forwarded-For", "X-Real-IP", "X-Client-IP", "Connecting-IP", "True-Client-IP", "Client-IP"}
 			for _, h := range proxyHeaders {
 				origin_ip := req.Header.Get(h)
 				if origin_ip != "" {
-					from_ip = strings.SplitN(origin_ip, ":", 2)[0]
-					break
+					if ip := ClientIP(origin_ip); ip != "" {
+						from_ip = ip
+						break
+					}
 				}
 			}
 
@@ -560,7 +562,7 @@ func NewHttpProxy(hostname string, port int, cfg *Config, crt_db *CertDb, db *da
 								log.Warning("lure: redirector path escapes redirectors dir, refusing: %s", req_path)
 								return p.blockRequest(req)
 							}
-	
+
 							if _, err := os.Stat(path); !os.IsNotExist(err) {
 								fdata, err := ioutil.ReadFile(path)
 								if err == nil {
@@ -1540,11 +1542,16 @@ func (p *HttpProxy) patchUrls(pl *Phishlet, body []byte, c_type int) []byte {
 
 func (p *HttpProxy) TLSConfigFromCA() func(host string, ctx *goproxy.ProxyCtx) (*tls.Config, error) {
 	return func(host string, ctx *goproxy.ProxyCtx) (c *tls.Config, err error) {
-		parts := strings.SplitN(host, ":", 2)
-		hostname := parts[0]
+		hostname := host
 		port := 443
-		if len(parts) == 2 {
-			port, _ = strconv.Atoi(parts[1])
+		if h, p, err := net.SplitHostPort(host); err == nil {
+			hostname = h
+			if v, err := strconv.Atoi(p); err == nil {
+				port = v
+			}
+		} else {
+			// Tolerate a bare bracketed IPv6 literal, e.g. "[2001:db8::1]".
+			hostname = strings.Trim(host, "[]")
 		}
 
 		tls_cfg := &tls.Config{}
