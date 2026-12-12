@@ -126,8 +126,8 @@ func (bl *Blacklist) IsVerbose() bool {
 }
 
 func (bl *Blacklist) IsWhitelisted(ip string) bool {
-	if ip == "127.0.0.1" {
-		return true
+	if parsed := net.ParseIP(ip); parsed != nil {
+		ip = parsed.String()
 	}
-	return false
+	return ip == "127.0.0.1" || ip == "::1"
 }

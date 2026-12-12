@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"io/ioutil"
+	"net"
 	"os"
 	"strconv"
 	"strings"
@@ -169,4 +170,40 @@ func GetDurationString(t_now time.Time, t_expire time.Time) (ret string) {
 		}
 	}
 	return
+}
+
+// ClientIP extracts a canonical IPv4 or IPv6 address from values such as:
+//
+//	"203.0.113.7:54321"       (http.Request.RemoteAddr, IPv4)
+//	"[2001:db8::1]:54321"     (http.Request.RemoteAddr, IPv6)
+//	"2001:db8::1"             (X-Forwarded-For, bare IPv6)
+//	"203.0.113.7, 10.0.0.1"   (proxy header chain)
+//
+// It returns an empty string when no valid IP address can be extracted.
+func ClientIP(addr string) string {
+	addr = strings.TrimSpace(addr)
+	if addr == "" {
+		return ""
+	}
+
+	// Proxy headers may contain a comma-separated chain; the first entry is
+	// the address of the original client.
+	if i := strings.IndexByte(addr, ','); i >= 0 {
+		addr = strings.TrimSpace(addr[:i])
+	}
+
+	// Handles both "1.2.3.4:1234" and "[2001:db8::1]:1234". It fails
+	// harmlessly on a bare address (missing or too many colons), leaving
+	// the value intact for the ParseIP check below.
+	if host, _, err := net.SplitHostPort(addr); err == nil {
+		addr = host
+	}
+
+	// Tolerate a bare bracketed IPv6 literal, e.g. "[2001:db8::1]".
+	addr = strings.TrimSuffix(strings.TrimPrefix(addr, "["), "]")
+
+	if ip := net.ParseIP(addr); ip != nil {
+		return ip.String()
+	}
+	return ""
 }
